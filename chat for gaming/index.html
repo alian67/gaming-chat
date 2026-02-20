@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Discord Extreme Clone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen" class="login-screen">
+  <div class="login-box">
+    <h2>Login</h2>
+    <input id="usernameInput" placeholder="Username">
+    <button onclick="login()">Enter</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="app hidden">
+
+  <div id="servers" class="servers"></div>
+
+  <div class="sidebar">
+    <div id="channelSection"></div>
+    <div id="dmSection"></div>
+
+    <!-- VOICE PANEL -->
+    <div class="voice-panel">
+      <div>🔊 Voice Channel</div>
+      <div id="voiceUsers"></div>
+      <button onclick="toggleVoice()">Toggle Voice</button>
+    </div>
+
+    <!-- PROFILE -->
+    <div class="profile">
+      <span id="profileName"></span>
+    </div>
+  </div>
+
+  <div class="chat">
+    <div id="topbar" class="topbar"></div>
+    <div id="messages" class="messages"></div>
+    <div id="typing" class="typing"></div>
+
+    <div class="input">
+      <input id="msgInput" placeholder="Message">
+      <input type="file" id="fileInput" hidden>
+      <button onclick="document.getElementById('fileInput').click()">📎</button>
+      <button onclick="toggleEmoji()">😀</button>
+    </div>
+
+    <div id="emojiPicker" class="emoji hidden">
+      <span onclick="addEmoji('😀')">😀</span>
+      <span onclick="addEmoji('🔥')">🔥</span>
+      <span onclick="addEmoji('😂')">😂</span>
+      <span onclick="addEmoji('❤️')">❤️</span>
+    </div>
+  </div>
+
+</div>
+
+<!-- CONTEXT MENU -->
+<div id="context" class="context hidden">Delete</div>
+
+<script>
+let username="";
+let currentServer="home";
+let currentChannel="general";
+let voice=false;
+let dragSrc=null;
+
+const servers={home:{channels:["general","memes"],dms:["Alice"]},gaming:{channels:["chat","clips"],dms:["Pro"]}};
+
+function load(){return JSON.parse(localStorage.getItem("extremeDiscord")||"{}")}
+function save(){localStorage.setItem("extremeDiscord",JSON.stringify(db))}
+let db=load();
+
+function ensure(s,c){if(!db[s])db[s]={};if(!db[s][c])db[s][c]=[]}
+
+window.addEventListener("storage",()=>{db=load();render()});
+
+async function login(){
+ username=document.getElementById("usernameInput").value||"User";
+ document.getElementById("profileName").innerText=username;
+ document.getElementById("loginScreen").classList.add("hidden");
+ document.getElementById("app").classList.remove("hidden");
+ if(Notification.permission!=="granted")Notification.requestPermission();
+ buildServers();switchServer("home");
+}
+
+function buildServers(){
+ const s=document.getElementById("servers");s.innerHTML="";
+ Object.keys(servers).forEach(name=>{
+  const el=document.createElement("div");
+  el.className="server";el.innerText=name[0].toUpperCase();
+  el.draggable=true;
+  el.ondragstart=()=>dragSrc=name;
+  el.ondrop=()=>swapServers(name);
+  el.ondragover=e=>e.preventDefault();
+  el.onclick=()=>switchServer(name);
+  s.appendChild(el);
+ });
+}
+
+function swapServers(target){
+ const keys=Object.keys(servers);
+ const a=keys.indexOf(dragSrc),b=keys.indexOf(target);
+ [keys[a],keys[b]]=[keys[b],keys[a]];
+ const newObj={};keys.forEach(k=>newObj[k]=servers[k]);
+ Object.assign(servers,newObj);
+ buildServers();
+}
+
+function switchServer(s){
+ currentServer=s;
+ const ch=document.getElementById("channelSection");
+ ch.innerHTML="<h3>Channels</h3>";
+ servers[s].channels.forEach(c=>{
+  const el=document.createElement("div");el.className="item";el.innerText="# "+c;
+  el.onclick=()=>switchChannel(c,true);ch.appendChild(el);
+ });
+ const dm=document.getElementById("dmSection");
+ dm.innerHTML="<h3>DMs</h3>";
+ servers[s].dms.forEach(c=>{
+  const el=document.createElement("div");el.className="item";el.innerText=c;
+  el.onclick=()=>switchChannel(c,false);dm.appendChild(el);
+ });
+ switchChannel(servers[s].channels[0],true);
+}
+
+function switchChannel(c,isText){
+ currentChannel=c;
+ document.getElementById("topbar").innerText=isText?"# "+c:c;
+ render();
+}
+
+function render(){
+ ensure(currentServer,currentChannel);
+ const m=document.getElementById("messages");m.innerHTML="";
+ db[currentServer][currentChannel].forEach((msg,i)=>{
+  const el=document.createElement("div");
+  el.className="message";
+  el.innerHTML=`<div class=user>${msg.user}</div><div>${msg.text||""}</div>`;
+  if(msg.img){const im=document.createElement("img");im.src=msg.img;im.className="img";el.appendChild(im)}
+  if(msg.reactions){
+    const r=document.createElement("div");r.className="reactions";
+    msg.reactions.forEach(re=>{const b=document.createElement("span");b.innerText=re;b.onclick=()=>react(i,re);r.appendChild(b)});
+    el.appendChild(r);
+  }
+  el.oncontextmenu=e=>{e.preventDefault();showContext(e,i)};
+  m.appendChild(el);
+ });
+ m.scrollTop=m.scrollHeight;
+}
+
+function react(i,re){
+ db[currentServer][currentChannel][i].reactions=db[currentServer][currentChannel][i].reactions||[];
+ db[currentServer][currentChannel][i].reactions.push(re);save();render();
+}
+
+function showContext(e,i){
+ const c=document.getElementById("context");
+ c.style.top=e.pageY+"px";c.style.left=e.pageX+"px";
+ c.classList.remove("hidden");
+ c.onclick=()=>{db[currentServer][currentChannel].splice(i,1);save();render();c.classList.add("hidden")}
+}
+
+document.onclick=()=>context.classList.add("hidden");
+
+msgInput.addEventListener("keypress",e=>{
+ typing.innerText=username+" typing...";
+ clearTimeout(window.t);window.t=setTimeout(()=>typing.innerText="",800);
+ if(e.key==="Enter"&&e.target.value.trim()){
+  sendMessage(e.target.value);e.target.value="";
+ }
+});
+
+function sendMessage(text){
+ if(text.startsWith("/shrug"))text="¯\\\\_(ツ)_/¯";
+ if(text.startsWith("/giphy"))text="🎞️ GIF placeholder";
+ ensure(currentServer,currentChannel);
+ db[currentServer][currentChannel].push({user:username,text,reactions:["👍"]});
+ save();render();
+ if(Notification.permission==="granted")new Notification("New message",{body:text});
+}
+
+fileInput.onchange=e=>{
+ const f=e.target.files[0];if(!f)return;
+ const r=new FileReader();
+ r.onload=()=>{ensure(currentServer,currentChannel);db[currentServer][currentChannel].push({user:username,img:r.result});save();render()};
+ r.readAsDataURL(f);
+};
+
+function toggleEmoji(){emojiPicker.classList.toggle("hidden")}
+function addEmoji(e){msgInput.value+=e}
+
+function toggleVoice(){
+ voice=!voice;
+ voiceUsers.innerText=voice?username+" connected":"";
+}
+</script>
+
+</body>
+</html>
